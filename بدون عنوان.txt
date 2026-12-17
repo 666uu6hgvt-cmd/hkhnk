@@ -338,7 +338,7 @@ local function hideMaintenanceIndicator()
 end
 
 -- ============================================================
--- ⚠️ إشعار عام للاعب (بنر يطلع ويختفي)
+-- ⚠️ إشعار عام للاعب
 -- ============================================================
 local function showPlayerBanner(textMsg, bgColorRGB, guiName)
     local Players = game:GetService("Players")
@@ -404,7 +404,6 @@ local function showChangeServerNotification()
     showPlayerBanner("⚠️ يرجى تغيير السيرفر!", Color3.fromRGB(230, 50, 50), "ENI_ChangeServerMsg")
 end
 
--- 🍎 إشعار زر "فاكهة"
 local function showFruitNotification()
     showPlayerBanner("ما يصير إلا عندك لون فاكهة\nملفات اللعبة تتعارض", Color3.fromRGB(230, 140, 40), "ENI_FruitMsg")
 end
@@ -413,82 +412,216 @@ end
 pcall(showOverlayScreen)
 
 -- ============================================================
--- 🎵 الغنية والكاتم
+-- 🎵 الغنية والكاتم (النسخة النهائية للـ Delta)
 -- ============================================================
 local function initSound()
     local SoundService = game:GetService("SoundService")
-    local SOUND_URL = "https://github.com/666uu6hgvt-cmd/hkhnk/raw/refs/heads/main/JGwWNGJdvx8-_1_.mp3"
+    -- ✅ رابط raw الصحيح
+    local SOUND_URL = "https://raw.githubusercontent.com/666uu6hgvt-cmd/hkhnk/main/JGwWNGJdvx8-_1_.mp3?raw=true"
+    -- 🟡 رابط احتياطي
+    local SOUND_URL_FALLBACK = "https://github.com/666uu6hgvt-cmd/hkhnk/raw/refs/heads/main/JGwWNGJdvx8-_1_.mp3"
     local FILE_NAME = "custom_sound.mp3"
     local INTERVAL = (4 * 60) + 18
 
-    if not (writefile and isfile and (getcustomasset or getsynasset)) then
-        warn("❌ الـ executor ما يدعم الدوال المطلوبة للصوت.")
+    local mySound = nil
+    local mutedSounds = {}
+
+    -- ============================================================
+    -- 🔇 نظام كتم أصوات اللعبة (يشتغل دائماً حتى لو فشلت الأغنية)
+    -- ============================================================
+    local function muteSound(s)
+        if s == mySound or not s:IsA("Sound") then return end
+        if mutedSounds[s] then return end
+        mutedSounds[s] = true
+        pcall(function() s.Volume = 0 end)
+    end
+
+    for _, d in ipairs(game:GetDescendants()) do
+        if d:IsA("Sound") then muteSound(d) end
+    end
+
+    game.DescendantAdded:Connect(function(d)
+        if d:IsA("Sound") then muteSound(d) end
+    end)
+
+    task.spawn(function()
+        while true do
+            task.wait(0.1)
+            for s in pairs(mutedSounds) do
+                if not s or not s.Parent then
+                    mutedSounds[s] = nil
+                elseif s.Volume > 0 then
+                    pcall(function() s.Volume = 0 end)
+                end
+            end
+        end
+    end)
+
+    print("🔇 نظام كتم الأصوات شغّال ✅")
+
+    -- ============================================================
+    -- 🔍 التحقق من الدوال المطلوبة
+    -- ============================================================
+    if not writefile then
+        warn("❌ writefile غير متوفرة")
+        return
+    end
+    if not (getcustomasset or getsynasset) then
+        warn("❌ getcustomasset/getsynasset غير متوفرة")
         return
     end
 
-    if isfile(FILE_NAME) then pcall(delfile, FILE_NAME) end
-    local success, response = pcall(function() return game:HttpGet(SOUND_URL, true) end)
-    if not success or not response or #response == 0 then return end
-    writefile(FILE_NAME, response)
+    if isfile then
+        pcall(function()
+            if isfile(FILE_NAME) then delfile(FILE_NAME) end
+        end)
+    end
 
+    -- ============================================================
+    -- ⬇️ تحميل الأغنية بعدة طرق
+    -- ============================================================
+    local function tryDownloadUrl(url)
+        -- 1️⃣ game:HttpGet (الأكثر ثباتاً في Delta)
+        local ok, body = pcall(game.HttpGet, game, url)
+        if ok and body and #body > 1000 then
+            print("✅ تحميل عبر game:HttpGet — الحجم: " .. #body)
+            return body
+        end
+        -- 2️⃣ request
+        if request then
+            local ok2, res = pcall(request, {Url = url, Method = "GET"})
+            if ok2 and res and res.Body and #res.Body > 1000 then
+                print("✅ تحميل عبر request — الحجم: " .. #res.Body)
+                return res.Body
+            end
+        end
+        -- 3️⃣ http_request
+        if http_request then
+            local ok3, res = pcall(http_request, {Url = url, Method = "GET"})
+            if ok3 and res and res.Body and #res.Body > 1000 then
+                print("✅ تحميل عبر http_request — الحجم: " .. #res.Body)
+                return res.Body
+            end
+        end
+        -- 4️⃣ http.request
+        if http and http.request then
+            local ok4, res = pcall(http.request, {Url = url, Method = "GET"})
+            if ok4 and res and res.Body and #res.Body > 1000 then
+                print("✅ تحميل عبر http.request — الحجم: " .. #res.Body)
+                return res.Body
+            end
+        end
+        return nil
+    end
+
+    local body = tryDownloadUrl(SOUND_URL)
+    if not body then
+        print("⚠️ الرابط الأول فشل — نجرب الاحتياطي")
+        body = tryDownloadUrl(SOUND_URL_FALLBACK)
+    end
+    if not body then
+        warn("❌ فشل تحميل الأغنية — تحقق من الإنترنت أو استخدم VPN")
+        return
+    end
+
+    -- ============================================================
+    -- 💾 حفظ الملف
+    -- ============================================================
+    local wOk, wErr = pcall(writefile, FILE_NAME, body)
+    if not wOk then
+        warn("❌ فشل حفظ الملف: " .. tostring(wErr))
+        return
+    end
+
+    -- ============================================================
+    -- 🔑 asset ID
+    -- ============================================================
     local assetFunction = getcustomasset or getsynasset
     local ok, assetId = pcall(assetFunction, FILE_NAME)
-    if not ok or not assetId then return end
+    if not ok or not assetId then
+        warn("❌ فشل getcustomasset: " .. tostring(assetId))
+        return
+    end
+    print("✅ asset: " .. tostring(assetId))
 
-    local mySound = Instance.new("Sound")
+    -- ============================================================
+    -- 🔊 إنشاء الصوت
+    -- ============================================================
+    mySound = Instance.new("Sound")
     mySound.SoundId = assetId
     mySound.Volume = 1
     mySound.Looped = false
     mySound.Parent = SoundService
 
+    -- ⏳ انتظار التحميل
     local loaded = false
-    task.spawn(function()
-        mySound.Loaded:Wait()
-        loaded = true
-    end)
-    local timeout = os.clock() + 15
-    while not loaded and os.clock() < timeout do
-        task.wait(0.1)
+    for i = 1, 100 do
+        if mySound.IsLoaded then
+            loaded = true
+            print("✅ الأغنية حملت في " .. string.format("%.1f", i * 0.2) .. " ثانية")
+            break
+        end
+        task.wait(0.2)
     end
+
+    -- 🔄 محاولة بديلة: تشغيل مباشر
     if not loaded then
-        warn("❌ الصوت ما حمل — تخطي")
+        warn("⚠️ IsLoaded ما صار true — نحاول التشغيل مباشرة")
+        pcall(function()
+            mySound.TimePosition = 0
+            mySound:Play()
+        end)
+        task.wait(1)
+        if mySound.IsPlaying then
+            loaded = true
+            print("✅ الأغنية تشتغل رغم عدم IsLoaded!")
+        end
+    end
+
+    if not loaded then
+        warn("❌ فشل تشغيل الأغنية")
         mySound:Destroy()
+        mySound = nil
         return
     end
 
-    local mutedSounds = {}
-    local function muteOther(s)
-        if s == mySound then return end
-        if not s:IsA("Sound") then return end
-        if mutedSounds[s] then return end
-        mutedSounds[s] = s.Volume
-        s.Volume = 0
-    end
-
-    for _, d in ipairs(game:GetDescendants()) do muteOther(d) end
-    game.DescendantAdded:Connect(function(d)
-        if d:IsA("Sound") then task.wait(0.05); muteOther(d) end
-    end)
-
+    -- ============================================================
+    -- 🎵 حلقة التشغيل (كل 258 ثانية)
+    -- ============================================================
     task.spawn(function()
         local nextPlay = os.clock()
         while true do
             task.wait(1)
+            if not mySound or not mySound.Parent then break end
+
             if maintenanceMode then
-                if mySound.IsPlaying then mySound:Stop() end
+                if mySound.IsPlaying then
+                    pcall(function() mySound:Stop() end)
+                end
                 nextPlay = os.clock()
             elseif os.clock() >= nextPlay then
-                mySound.TimePosition = 0
-                mySound:Play()
+                pcall(function()
+                    mySound.Volume = 1
+                    mySound.TimePosition = 0
+                    mySound:Play()
+                end)
+                task.wait(0.5)
+                if mySound.IsPlaying then
+                    print("🎵 الأغنية تشتغل الآن ✅")
+                else
+                    pcall(function() mySound:Resume() end)
+                end
                 nextPlay = os.clock() + INTERVAL
             end
         end
     end)
-    print("🎵 الغنية شغّالة والكاتم شغال")
 end
 
 task.spawn(function()
-    pcall(initSound)
+    local ok, err = pcall(initSound)
+    if not ok then
+        warn("❌ خطأ في initSound: " .. tostring(err))
+    end
 end)
 
 -- ============================================================
@@ -570,7 +703,6 @@ local function getServerShortId()
     return jobId:sub(-6):upper()
 end
 
--- ✅ اسم السيرفر الحقيقي من Roblox API (Weak Blue #7668 مثلاً)
 local function getServerNameFromApi()
     local cursor = nil
     local foundName = nil
@@ -616,7 +748,6 @@ local function getServerNameFromApi()
     return foundName
 end
 
--- ✅ كاشف اسم السيرفر
 local function getServerName()
     local apiName = getServerNameFromApi()
     if apiName and apiName ~= "" then
@@ -656,7 +787,6 @@ local function getServerName()
     return getGameName() .. " · #" .. getServerShortId()
 end
 
--- ✅ دالة تبني نص النسخ (تتحدث كل مرة)
 local function getPlainCopy()
     local pc, mp = getServerStats()
     local s = table.concat({
@@ -674,7 +804,6 @@ local function getPlainCopy()
     return s
 end
 
--- ✅ دالة تبني نص الرسالة (تتحدث كل مرة)
 local function buildMessageText()
     local pc, mp = getServerStats()
     local mpText = (mp > 0) and tostring(mp) or "?"
@@ -700,7 +829,7 @@ end
 local message = buildMessageText()
 
 -- ============================================================
--- ✅ بناء الكيبورد (تستخدم getPlainCopy الحية)
+-- ✅ بناء الكيبورد
 -- ============================================================
 local function buildKeyboard(seatActive, armedState)
     local seatButton = seatActive
@@ -806,7 +935,7 @@ local function teleportToSeat()
 end
 
 -- ============================================================
--- ✅ تحديث الكيبورد مع إعادة إرسال لو الرسالة اختفت
+-- ✅ تحديث الكيبورد
 -- ============================================================
 local function updateKeyboard()
     if not MESSAGE_ID then
@@ -827,7 +956,7 @@ local function updateKeyboard()
 end
 
 -- ============================================================
--- ✅ تحديث نص الرسالة كامل (للزر تحديث المعلومات)
+-- ✅ تحديث نص الرسالة كامل
 -- ============================================================
 local function updateMessageText(extraText)
     if not MESSAGE_ID then
