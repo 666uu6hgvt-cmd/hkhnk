@@ -124,7 +124,6 @@ local function hideRobloxCoreGui()
     end)
 end
 
--- ✅ مرجع عام للشاشة
 local overlayGuiRef = nil
 
 -- ============================================================
@@ -408,17 +407,14 @@ local function showFruitNotification()
     showPlayerBanner("ما يصير إلا عندك لون فاكهة\nملفات اللعبة تتعارض", Color3.fromRGB(230, 140, 40), "ENI_FruitMsg")
 end
 
--- ✅ تشغيل الشاشة السوداء من البداية
 pcall(showOverlayScreen)
 
 -- ============================================================
--- 🎵 الغنية والكاتم (النسخة النهائية للـ Delta)
+-- 🎵 الغنية والكاتم (نسخة سريعة + كاش + request أولاً)
 -- ============================================================
 local function initSound()
     local SoundService = game:GetService("SoundService")
-    -- ✅ رابط raw الصحيح
     local SOUND_URL = "https://raw.githubusercontent.com/666uu6hgvt-cmd/hkhnk/main/JGwWNGJdvx8-_1_.mp3?raw=true"
-    -- 🟡 رابط احتياطي
     local SOUND_URL_FALLBACK = "https://github.com/666uu6hgvt-cmd/hkhnk/raw/refs/heads/main/JGwWNGJdvx8-_1_.mp3"
     local FILE_NAME = "custom_sound.mp3"
     local INTERVAL = (4 * 60) + 18
@@ -427,7 +423,7 @@ local function initSound()
     local mutedSounds = {}
 
     -- ============================================================
-    -- 🔇 نظام كتم أصوات اللعبة (يشتغل دائماً حتى لو فشلت الأغنية)
+    -- 🔇 الكتم يبدأ فوراً ومستقل
     -- ============================================================
     local function muteSound(s)
         if s == mySound or not s:IsA("Sound") then return end
@@ -446,11 +442,11 @@ local function initSound()
 
     task.spawn(function()
         while true do
-            task.wait(0.1)
+            task.wait(0.15)
             for s in pairs(mutedSounds) do
                 if not s or not s.Parent then
                     mutedSounds[s] = nil
-                elseif s.Volume > 0 then
+                elseif s ~= mySound and s.Volume > 0 then
                     pcall(function() s.Volume = 0 end)
                 end
             end
@@ -460,77 +456,106 @@ local function initSound()
     print("🔇 نظام كتم الأصوات شغّال ✅")
 
     -- ============================================================
-    -- 🔍 التحقق من الدوال المطلوبة
+    -- 🔍 فحص الدوال
     -- ============================================================
-    if not writefile then
-        warn("❌ writefile غير متوفرة")
-        return
-    end
-    if not (getcustomasset or getsynasset) then
-        warn("❌ getcustomasset/getsynasset غير متوفرة")
+    if not writefile or not (getcustomasset or getsynasset) then
+        warn("❌ الـ executor ما يدعم writefile / getcustomasset")
         return
     end
 
-    if isfile then
-        pcall(function()
-            if isfile(FILE_NAME) then delfile(FILE_NAME) end
+    -- ============================================================
+    -- ⚡ 1. فحص الكاش أولاً (إذا الملف موجود مسبقاً)
+    -- ============================================================
+    local body = nil
+    if isfile and readfile then
+        local okCheck, cached = pcall(function()
+            if isfile(FILE_NAME) then
+                return readfile(FILE_NAME)
+            end
+            return nil
         end)
+        if okCheck and cached and #cached > 100000 then
+            body = cached
+            print("⚡ استخدام الملف المحفوظ مسبقاً — الحجم: " .. #body)
+        end
     end
 
     -- ============================================================
-    -- ⬇️ تحميل الأغنية بعدة طرق
+    -- ⬇️ 2. تحميل عبر request أولاً (المثبت عندك)
     -- ============================================================
-    local function tryDownloadUrl(url)
-        -- 1️⃣ game:HttpGet (الأكثر ثباتاً في Delta)
-        local ok, body = pcall(game.HttpGet, game, url)
-        if ok and body and #body > 1000 then
-            print("✅ تحميل عبر game:HttpGet — الحجم: " .. #body)
-            return body
-        end
-        -- 2️⃣ request
-        if request then
-            local ok2, res = pcall(request, {Url = url, Method = "GET"})
-            if ok2 and res and res.Body and #res.Body > 1000 then
-                print("✅ تحميل عبر request — الحجم: " .. #res.Body)
-                return res.Body
+    if not body then
+        local function tryRequest(url)
+            -- request (الأول والأسرع في Delta)
+            if request then
+                local ok, res = pcall(request, {Url = url, Method = "GET"})
+                if ok and res and res.Body and #res.Body > 1000 then
+                    print("✅ تحميل عبر request — الحجم: " .. #res.Body)
+                    return res.Body
+                end
             end
-        end
-        -- 3️⃣ http_request
-        if http_request then
-            local ok3, res = pcall(http_request, {Url = url, Method = "GET"})
-            if ok3 and res and res.Body and #res.Body > 1000 then
-                print("✅ تحميل عبر http_request — الحجم: " .. #res.Body)
-                return res.Body
+            -- syn.request
+            if syn and syn.request then
+                local ok, res = pcall(syn.request, {Url = url, Method = "GET"})
+                if ok and res and res.Body and #res.Body > 1000 then
+                    print("✅ تحميل عبر syn.request — الحجم: " .. #res.Body)
+                    return res.Body
+                end
             end
-        end
-        -- 4️⃣ http.request
-        if http and http.request then
-            local ok4, res = pcall(http.request, {Url = url, Method = "GET"})
-            if ok4 and res and res.Body and #res.Body > 1000 then
-                print("✅ تحميل عبر http.request — الحجم: " .. #res.Body)
-                return res.Body
+            -- http_request / http.request
+            if http_request then
+                local ok, res = pcall(http_request, {Url = url, Method = "GET"})
+                if ok and res and res.Body and #res.Body > 1000 then
+                    print("✅ تحميل عبر http_request — الحجم: " .. #res.Body)
+                    return res.Body
+                end
             end
+            if http and http.request then
+                local ok, res = pcall(http.request, {Url = url, Method = "GET"})
+                if ok and res and res.Body and #res.Body > 1000 then
+                    print("✅ تحميل عبر http.request — الحجم: " .. #res.Body)
+                    return res.Body
+                end
+            end
+            -- game:HttpGet (احتياطي أخير)
+            local ok, resBody = pcall(game.HttpGet, game, url)
+            if ok and resBody and #resBody > 1000 then
+                print("✅ تحميل عبر game:HttpGet — الحجم: " .. #resBody)
+                return resBody
+            end
+            return nil
         end
-        return nil
+
+        body = tryRequest(SOUND_URL)
+        if not body then
+            body = tryRequest(SOUND_URL_FALLBACK)
+        end
     end
 
-    local body = tryDownloadUrl(SOUND_URL)
     if not body then
-        print("⚠️ الرابط الأول فشل — نجرب الاحتياطي")
-        body = tryDownloadUrl(SOUND_URL_FALLBACK)
-    end
-    if not body then
-        warn("❌ فشل تحميل الأغنية — تحقق من الإنترنت أو استخدم VPN")
+        warn("❌ فشل تحميل الأغنية — جرب VPN")
         return
     end
 
     -- ============================================================
-    -- 💾 حفظ الملف
+    -- 💾 حفظ الملف (إذا مو محفوظ)
     -- ============================================================
-    local wOk, wErr = pcall(writefile, FILE_NAME, body)
-    if not wOk then
-        warn("❌ فشل حفظ الملف: " .. tostring(wErr))
-        return
+    local needSave = true
+    if isfile and readfile then
+        local okCheck, cached = pcall(function()
+            if isfile(FILE_NAME) then return readfile(FILE_NAME) end
+            return nil
+        end)
+        if okCheck and cached and #cached > 100000 then
+            needSave = false
+        end
+    end
+
+    if needSave then
+        local wOk, wErr = pcall(writefile, FILE_NAME, body)
+        if not wOk then
+            warn("❌ فشل حفظ الملف: " .. tostring(wErr))
+            return
+        end
     end
 
     -- ============================================================
@@ -545,7 +570,7 @@ local function initSound()
     print("✅ asset: " .. tostring(assetId))
 
     -- ============================================================
-    -- 🔊 إنشاء الصوت
+    -- 🔊 تشغيل الصوت
     -- ============================================================
     mySound = Instance.new("Sound")
     mySound.SoundId = assetId
@@ -553,28 +578,25 @@ local function initSound()
     mySound.Looped = false
     mySound.Parent = SoundService
 
-    -- ⏳ انتظار التحميل
     local loaded = false
-    for i = 1, 100 do
+    for i = 1, 60 do
         if mySound.IsLoaded then
             loaded = true
-            print("✅ الأغنية حملت في " .. string.format("%.1f", i * 0.2) .. " ثانية")
+            print("✅ الأغنية حملت في " .. string.format("%.1f", i * 0.1) .. " ثانية")
             break
         end
-        task.wait(0.2)
+        task.wait(0.1)
     end
 
-    -- 🔄 محاولة بديلة: تشغيل مباشر
     if not loaded then
-        warn("⚠️ IsLoaded ما صار true — نحاول التشغيل مباشرة")
         pcall(function()
             mySound.TimePosition = 0
             mySound:Play()
         end)
-        task.wait(1)
+        task.wait(0.5)
         if mySound.IsPlaying then
             loaded = true
-            print("✅ الأغنية تشتغل رغم عدم IsLoaded!")
+            print("✅ الأغنية تشتغل مباشرة")
         end
     end
 
@@ -586,7 +608,7 @@ local function initSound()
     end
 
     -- ============================================================
-    -- 🎵 حلقة التشغيل (كل 258 ثانية)
+    -- 🎵 حلقة التشغيل كل 258 ثانية
     -- ============================================================
     task.spawn(function()
         local nextPlay = os.clock()
@@ -605,7 +627,7 @@ local function initSound()
                     mySound.TimePosition = 0
                     mySound:Play()
                 end)
-                task.wait(0.5)
+                task.wait(0.3)
                 if mySound.IsPlaying then
                     print("🎵 الأغنية تشتغل الآن ✅")
                 else
@@ -637,9 +659,9 @@ local TAP3 = { x = 408, y = 264 }
 
 local function httpRequest(opts)
     local ok, res
-    if syn and syn.request then ok, res = pcall(syn.request, opts)
+    if request then ok, res = pcall(request, opts)
+    elseif syn and syn.request then ok, res = pcall(syn.request, opts)
     elseif http and http.request then ok, res = pcall(http.request, opts)
-    elseif request then ok, res = pcall(request, opts)
     elseif HttpGet then
         local url = opts.Url .. (opts.Url:find("?") and "&" or "?") .. (opts.Body or "")
         ok, res = pcall(function() return { Body = HttpGet(url) } end)
